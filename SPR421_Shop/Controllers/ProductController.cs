@@ -1,139 +1,101 @@
-﻿using AspNetCoreGeneratedDocument;
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using SPR421_Shop.Models;
-using SPR421_Shop.Repositories.Categories;
-using SPR421_Shop.Repositories.Products;
 using SPR421_Shop.ViewModels;
 
 namespace SPR421_Shop.Controllers
 {
     public class ProductController : Controller
     {
-        private readonly IProductRepository _productRepository;
+        private readonly AppDbContext _context;
+        private readonly IWebHostEnvironment _environment;
 
-        public ProductController(IProductRepository ProductRepository)
+        public ProductController(AppDbContext context, IWebHostEnvironment environment)
         {
-            _productRepository = ProductRepository;
+            _context = context;
+            _environment = environment;
         }
 
         public IActionResult Index()
         {
-            IEnumerable<Product> products = _productRepository.Products;
-            return View();
+            var products = _context.Products.ToList();
+            return View(products);
         }
+        private string? SaveImage(IFormFile image)
+        {
+            try
+            {
+                var types = image.ContentType.Split('/');
+
+                if (types.Length != 2 || types[0] != "image")
+                {
+                    return null;
+                }
+
+                string imageName = $"{Guid.NewGuid().ToString()}.{types[1]}";
+                string rootPath = _environment.WebRootPath;
+                string imagePath = Path.Combine(rootPath, "images", imageName);
+
+                using (var fileStream = System.IO.File.Create(imagePath))
+                {
+                    using (var imageStream = image.OpenReadStream())
+                    {
+                        imageStream.CopyTo(fileStream);
+                    }
+                }
+
+                return imageName;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
 
         public IActionResult Create()
         {
-            
-            return View();
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public IActionResult Create(CreateProductVM viewModel)
-        {
-            if (!ModelState.IsValid)
+            var viewModel = new CreateProductVM
             {
-                return View(viewModel);
-            }
-
-            var res = _productRepository.IsExists(viewModel.Name!);
-            if (res)
-            {
-                ModelState.AddModelError("Name", $"Продукт \"{viewModel.Name}\" вже існує");
-                return View(viewModel);
-            }
-
-            var product = new Product
-            {
-                Name = viewModel.Name,
-                Description = viewModel.Description,
-                Price = viewModel.Price,
-                Amount = viewModel.Amount,
-                CategoryId = viewModel.CategoryId
-
-                
+                Categories = _context.Categories
             };
-            _productRepository.Create(product);
-
-            return RedirectToAction("Index");
-        }
-
-        public IActionResult Update(int id)
-        {
-            var model = _productRepository.GetById(id);
-            if (model == null)
-            {
-                return RedirectToAction("Index");
-            }
-            var viewModel = new UpdateProductVM
-            {
-                Id = model.Id,
-                Name = model.Name,
-                Description = model.Description,
-                Price = model.Price,
-                Amount = model.Amount,
-                CategoryId = model.CategoryId
-
-
-            };
-            
             return View(viewModel);
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult Update(UpdateProductVM viewModel)
+        public IActionResult Create([FromForm] CreateProductVM viewModel)
         {
-            if (!ModelState.IsValid)
-            {
-                return View(viewModel);
-            }
-            var res = _productRepository.IsExists(viewModel.Name!);
-            if (res)
-            {
-                ModelState.AddModelError("Name", $"Продукт \"{viewModel.Name}\" вже існує");
-                return View(viewModel);
-            }
             var model = new Product
             {
-                Id = viewModel.Id,
-                Name = viewModel.Name,
+                Name = viewModel.Name!,
                 Description = viewModel.Description,
-                Price = viewModel.Price,
+                CategoryId = viewModel.CategoryId,
                 Amount = viewModel.Amount,
-                CategoryId = viewModel.CategoryId
+                Price = viewModel.Price
             };
-            _productRepository.Update(model);
-            return RedirectToAction("Index");
-                }
 
-        public IActionResult Delete(int id)
-        {
-            var product = _productRepository.GetById(id);
-            if (product != null)
+            if (viewModel.Image != null)
             {
-                _productRepository.Delete(product);
+                model.Image = SaveImage(viewModel.Image);
             }
+
+            _context.Products.Add(model);
+            _context.SaveChanges();
+
             return RedirectToAction("Index");
         }
 
+        public IActionResult Delete(int id)
+        {
+            var product = _context.Products.Find(id);
 
+            if (product != null)
+            {
+                _context.Products.Remove(product);
+                _context.SaveChanges();
+            }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+            return RedirectToAction("Index");
+        }
     }
 }
